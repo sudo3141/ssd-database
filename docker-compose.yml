@@ -1,0 +1,17 @@
+services:
+  mariadb:
+    image: mariadb:lts
+    container_name: mariadb
+    restart: unless-stopped
+    environment:
+      MARIADB_ROOT_PASSWORD:
+      MARIADB_DATABASE: igor
+      MARIADB_USER: igor_user
+      MARIADB_PASSWORD:
+    ports:
+      - "127.0.0.1:3306:3306"
+    volumes:
+      - mariadb_data:/var/lib/mysql
+
+volumes:
+  mariadb_data:
