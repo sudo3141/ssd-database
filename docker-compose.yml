@@ -1,0 +1,44 @@
+# CodeRoom – MariaDB
+#
+# Server location: /opt/docker/coderoom/ssd-database/docker-compose.yml
+# Needs (once per machine):  docker network create --internal coderoom-db
+# Passwords come from .env next to this file (on the server it is a symlink to ../.env).
+#
+# Networks:
+#   coderoom-db – shared with the backend container (internal: no internet access)
+#   default     – only so port 3306 can be published (internal networks cannot publish ports)
+#
+# Port 3306 is published on all interfaces. Docker bypasses UFW, so on the server access is
+# limited by the Hetzner Cloud Firewall (3306 allowed only from the team's IPs).
+
+name: coderoom-database
+
+services:
+  mariadb:
+    image: mariadb:11.8
+    container_name: coderoom-mariadb
+    restart: unless-stopped
+    command: --character-set-server=utf8mb4 --collation-server=utf8mb4_unicode_ci
+    environment:
+      MARIADB_ROOT_PASSWORD: ${MARIADB_ROOT_PASSWORD:?set MARIADB_ROOT_PASSWORD in .env}
+      MARIADB_DATABASE: coderoom
+      MARIADB_USER: coderoom_user
+      MARIADB_PASSWORD: ${MARIADB_PASSWORD:?set MARIADB_PASSWORD in .env}
+    ports:
+      - "3306:3306"
+    volumes:
+      - mariadb_data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
+    networks: [coderoom-db, default]
+
+volumes:
+  mariadb_data:
+
+networks:
+  coderoom-db:
+    external: true

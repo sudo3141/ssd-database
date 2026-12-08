@@ -4,7 +4,13 @@ on:
   push:
     branches:
       - main
+    paths:
+      - docker-compose.yml
+      - .github/workflows/deploy.yml
   workflow_dispatch:
+
+env:
+  DEPLOY_DIR: /opt/docker/coderoom/ssd-database
 
 jobs:
   deploy:
@@ -12,35 +18,40 @@ jobs:
     permissions:
       contents: read
     steps:
-      - name: SSH into server and deploy
-        uses: appleboy/ssh-action@v1.0.3
-        env:
-          # Short-lived token so the server can fetch the repo even if it is private
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - uses: actions/checkout@v4
+
+      # Only the compose file goes to the server; no source code or git checkout lives there.
+      - name: Copy compose file to the server
+        uses: appleboy/scp-action@v0.1.7
         with:
           host: ${{ secrets.SERVER_HOST }}
           username: ${{ secrets.SERVER_USER }}
           key: ${{ secrets.SSH_PRIVATE_KEY }}
-          envs: GITHUB_TOKEN
+          source: docker-compose.yml
+          target: ${{ env.DEPLOY_DIR }}
+
+      - name: Apply the compose file
+        uses: appleboy/ssh-action@v1.0.3
+        env:
+          DEPLOY_DIR: ${{ env.DEPLOY_DIR }}
+        with:
+          host: ${{ secrets.SERVER_HOST }}
+          username: ${{ secrets.SERVER_USER }}
+          key: ${{ secrets.SSH_PRIVATE_KEY }}
+          envs: DEPLOY_DIR
           script: |
             set -e
-            REPO_URL="https://x-access-token:${GITHUB_TOKEN}@github.com/${{ github.repository }}.git"
-            DEPLOY_DIR=/opt/docker/ssd-project/ssd-database
-
-            # 1. Clone on first run, otherwise fast-forward to the latest commit
-            if [ ! -d "$DEPLOY_DIR/.git" ]; then
-              git clone "$REPO_URL" "$DEPLOY_DIR"
-            else
-              git -C "$DEPLOY_DIR" pull --ff-only "$REPO_URL" main
-            fi
-
-            # 2. Passwords live in an untracked .env file on the server
             cd "$DEPLOY_DIR"
+
+            # Passwords live in an untracked .env (a symlink to ../.env on the server)
             if [ ! -f .env ]; then
               echo "Missing $DEPLOY_DIR/.env (see .env.example)" >&2
               exit 1
             fi
 
-            # 3. Apply the compose file
+            # Shared network with the backend; created once, ignored if it already exists
+            docker network inspect coderoom-db >/dev/null 2>&1 || docker network create --internal coderoom-db
+
             docker compose pull
             docker compose up -d
+            docker compose ps
